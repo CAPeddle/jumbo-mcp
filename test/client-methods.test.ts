@@ -167,8 +167,8 @@ test("getReceiptDetails: parses the embedded receipt document", async () => {
   assert.equal(d.total, 3.68);
   assert.equal(d.payment_method, "PIN");
   assert.equal(d.items.length, 2);
-  assert.deepEqual(d.items[0], { name: "Halfvolle melk", price: 2.19, is_promotion: false, quantity: 1, unit_price: 2.19 });
-  assert.deepEqual(d.items[1], { name: "Brood", price: 1.49, is_promotion: true, quantity: 1, unit_price: 1.49 });
+  assert.deepEqual(d.items[0], { name: "Halfvolle melk", price: 2.19, is_promotion: false, quantity: 1, unit_price: 2.19, name_source: "till_print" });
+  assert.deepEqual(d.items[1], { name: "Brood", price: 1.49, is_promotion: true, quantity: 1, unit_price: 1.49, name_source: "till_print" });
   assert.deepEqual(d.vat_overview, ["9% 0,30"]);
   assert.equal(d.points_earned, 12);
 });

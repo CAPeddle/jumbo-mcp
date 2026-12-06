@@ -228,9 +228,25 @@ export function createServer(customClient?: JumboClient): McpServer {
               transaction_id: z
                 .string()
                 .describe("The transactionId of the receipt (from jumbo_list_receipts)"),
-            }) }, async ({ transaction_id }) => {
+              resolve_products: z
+                .boolean()
+                .default(false)
+                .describe(
+                  "Also attach a best-effort catalogue match (sku, full title, pack size, confidence) to each product line. Line names stay exactly as the till printed them (abbreviated, 20 chars). One product search per distinct line, so this is slower."
+                ),
+              max_resolve_lines: z
+                .number()
+                .int()
+                .min(1)
+                .max(40)
+                .default(15)
+                .describe("Cap on catalogue searches per receipt when resolve_products is true (default 15)"),
+            }) }, async ({ transaction_id, resolve_products, max_resolve_lines }) => {
               try {
-                const details = await client.getReceiptDetails(transaction_id);
+                const details = await client.getReceiptDetails(transaction_id, {
+                  resolveProducts: resolve_products,
+                  maxResolveLines: max_resolve_lines,
+                });
                 return {
                   content: [
                     {

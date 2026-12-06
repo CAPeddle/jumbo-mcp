@@ -1,3 +1,4 @@
+import type { ReceiptLineMatch } from "./receipt-resolve.js";
 export interface TokensData {
   access_token: string;
   refresh_token?: string;
@@ -25,6 +26,10 @@ export interface ReceiptItem {
   is_promotion: boolean;
   quantity: number;
   unit_price: number;
+  /** Where `name` came from. "till_print" = the till's 20-char abbreviated column. */
+  name_source?: "till_print";
+  /** Optional catalogue match, only present when resolution was requested. */
+  match?: ReceiptLineMatch;
 }
 
 export interface ReceiptOverviewItem {
@@ -58,6 +63,21 @@ export interface ReceiptDetails extends ReceiptOverviewItem {
   points_redeemed?: number | null;
   points_balance?: number | null;
   raw_lines: string[];
+  /** Present only when catalogue resolution was requested. */
+  product_resolution?: ProductResolutionSummary;
+}
+
+export interface ProductResolutionSummary {
+  lines_total: number;
+  lines_searched: number;
+  resolved_exact_price: number;
+  resolved_name_only: number;
+  unresolved: number;
+  not_product: number;
+  over_cap: number;
+  search_failed: number;
+  max_lines: number;
+  notes: string[];
 }
 
 export interface StatiegeldReceiptEntry {
