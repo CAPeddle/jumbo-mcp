@@ -265,3 +265,10 @@ test("a failed search marks only that line and does not fail the receipt", async
   assert.equal(d.items[4].match?.status, "search_failed");
   assert.equal(d.product_resolution?.search_failed, 2);
 });
+
+test("normalizeTillName leaves ambiguous product words unexpanded", () => {
+  // SINAS (orange soda) and PINDA (peanuts) are real product words, not
+  // unambiguous abbreviations; expanding them changes the product category.
+  assert.equal(normalizeTillName("ACME SINAS").query, "acme sinas");
+  assert.equal(normalizeTillName("ACME PINDA").query, "acme pinda");
+});

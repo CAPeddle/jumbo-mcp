@@ -37,8 +37,6 @@ export const TILL_ABBREVIATIONS: Readonly<Record<string, string>> = {
   aardap: "aardappelen",
   aardapp: "aardappelen",
   champ: "champignons",
-  sinas: "sinaasappelen",
-  pinda: "pindakaas",
   frisdr: "frisdrank",
   zuivelsp: "zuivelspread",
   wsmiddel: "wasmiddel",
