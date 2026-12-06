@@ -192,7 +192,7 @@ family Auth0 has already invalidated.
 | `jumbo_login` | Verify the connection and return the loyalty identity and points balance. | None |
 | `jumbo_get_profile` | Loyalty profile: name, customer ID, Extra's card, receipt preferences. | None |
 | `jumbo_list_receipts` | Recent receipts with timestamps, store and transaction IDs. | `page` (`0`), `page_size` (`10`, max `30`) |
-| `jumbo_get_receipt_details` | Full itemized lines, unit prices, discounts, total, payment method, VAT. | `transaction_id` (required) |
+| `jumbo_get_receipt_details` | Full itemized lines, unit prices, discounts, total, payment method, VAT. Optional best-effort catalogue match per line (see below). | `transaction_id` (required), `resolve_products` (`false`), `max_resolve_lines` (`15`, max `40`) |
 | `jumbo_search_receipts` | Find items bought across recent receipts by keyword (e.g. `'havermelk'`). | `query` (required), `max_receipts` (`10`) |
 | `jumbo_get_balance` | Live Extra's loyalty points balance. | None |
 | `jumbo_get_shopping_list` | The shopping list: `isActive` plus every item. | None |
@@ -276,6 +276,7 @@ make the assistant re-add an item you just added.
 
 ## Notes
 
+- **Receipt line names:** store-receipt names are the till's printed text: a fixed 20-character column, abbreviated by the till, with no SKU (`name_source: "till_print"`). With `resolve_products: true`, each product line also gets a `match` with `status`, `confidence` (`exact_price` = name overlap plus today's catalogue price or promo price equals the receipt unit price; `name_only`; `none`), `sku`, `title`, `pack_size` and up to three `candidates`. The till name is never changed. Catalogue prices (cents) are today's prices, weighed lines match on name only, discount and deposit lines are skipped, and lines beyond the per-receipt cap are reported as `over_cap`.
 - **Prices:** Catalog, basket, deposit, and promo-digest tools return prices as **integer cents** (e.g. `139` = €1.39). Receipt tools (`jumbo_get_receipt_details`, `jumbo_search_receipts`) return prices parsed from the receipt document as **decimal euros** (e.g. `2.19` = €2.19).
 - The shopping-list tools are the only writes. Basket, deposits, stamps and promotion tools are read-only.
 - When Jumbo rejects a call, the tool returns an error payload with Jumbo's own `reason` and `errorMessage` rather than a generic message.

@@ -32,7 +32,20 @@ import {
   VatBreakdownItem,
   StatiegeldReceiptEntry,
   StatiegeldSummaryResult,
+  ProductResolutionSummary,
 } from "./types.js";
+import {
+  ReceiptLineMatch,
+  emptyMatch,
+  isNonProductLine,
+  normalizeTillName,
+  pickMatch,
+  rankCandidates,
+} from "./receipt-resolve.js";
+
+/** Default and hard cap on catalogue searches per receipt for line resolution. */
+export const RESOLVE_LINES_DEFAULT = 15;
+export const RESOLVE_LINES_MAX = 40;
 
 const GRAPHQL_URL = "https://www.jumbo.com/api/graphql";
 
@@ -804,7 +817,10 @@ export class JumboClient {
     return out;
   }
 
-  async getReceiptDetails(transactionId: string): Promise<ReceiptDetails> {
+  async getReceiptDetails(
+    transactionId: string,
+    options: { resolveProducts?: boolean; maxResolveLines?: number } = {}
+  ): Promise<ReceiptDetails> {
     const q = `
     query GetDigitalReceipt($transactionId: String) {
       receipt(transactionId: $transactionId) {
@@ -886,7 +902,7 @@ export class JumboClient {
 
     const rp = receipt.receiptImage?.receiptPoints;
 
-    return {
+    const details: ReceiptDetails = {
       transaction_id: transactionId,
       datetime: receipt.purchaseEndOn || "",
       store: receipt.store?.name || "",
@@ -902,11 +918,87 @@ export class JumboClient {
       subtotal: parsed.subtotal,
       payment_method: parsed.payment_method,
       items_count: parsed.items.length,
-      items: parsed.items,
+      items: parsed.items.map((i) => ({ ...i, name_source: "till_print" as const })),
       vat_overview: parsed.vat_overview,
       vat_breakdown: parsed.vat_breakdown,
       raw_lines: parsed.raw_lines,
     };
+    if (!options.resolveProducts) return details;
+
+    const resolved = await this.resolveReceiptItems(details.items, {
+      maxLines: options.maxResolveLines,
+    });
+    return { ...details, items: resolved.items, product_resolution: resolved.summary };
+  }
+
+  /**
+   * Attach an optional catalogue match to each receipt line. The till text is
+   * never changed. One keyword search per distinct product line, capped per
+   * receipt; searches go through the 30-minute search cache. A failed search
+   * marks that line `search_failed` and does not fail the receipt.
+   */
+  async resolveReceiptItems(
+    items: ReceiptItem[],
+    options: { maxLines?: number } = {}
+  ): Promise<{ items: ReceiptItem[]; summary: ProductResolutionSummary }> {
+    const maxLines = Math.min(
+      Math.max(1, Math.trunc(options.maxLines ?? RESOLVE_LINES_DEFAULT)),
+      RESOLVE_LINES_MAX
+    );
+    const byQuery = new Map<string, Promise<ProductSearchItem[]>>();
+    let searched = 0;
+
+    const out: ReceiptItem[] = [];
+    for (const item of items) {
+      let match: ReceiptLineMatch;
+      if (isNonProductLine(item)) {
+        match = emptyMatch("not_product", null, "discount, deposit or non-product line");
+      } else {
+        const norm = normalizeTillName(item.name);
+        if (!norm.query) {
+          match = emptyMatch("unresolved", null, "no searchable words in the till text");
+        } else {
+          let pending = byQuery.get(norm.query);
+          if (!pending && searched >= maxLines) {
+            match = emptyMatch("over_cap", norm.query, `per-receipt search cap of ${maxLines} reached`);
+          } else {
+            if (!pending) {
+              if (searched > 0) await this.digestPause();
+              searched++;
+              pending = this.searchProducts({ query: norm.query, limit: 10 }).then((r) => r.products);
+              byQuery.set(norm.query, pending);
+            }
+            try {
+              const products = await pending;
+              match = pickMatch(norm.query, rankCandidates(item, norm, products));
+            } catch (e: any) {
+              match = emptyMatch("search_failed", norm.query, `catalogue search failed: ${e?.message ?? e}`);
+            }
+          }
+        }
+      }
+      out.push({ ...item, match });
+    }
+
+    const count = (pred: (m: ReceiptLineMatch) => boolean) =>
+      out.filter((i) => i.match && pred(i.match)).length;
+    const summary: ProductResolutionSummary = {
+      lines_total: out.length,
+      lines_searched: searched,
+      resolved_exact_price: count((m) => m.confidence === "exact_price"),
+      resolved_name_only: count((m) => m.confidence === "name_only"),
+      unresolved: count((m) => m.status === "unresolved"),
+      not_product: count((m) => m.status === "not_product"),
+      over_cap: count((m) => m.status === "over_cap"),
+      search_failed: count((m) => m.status === "search_failed"),
+      max_lines: maxLines,
+      notes: [
+        "Line names are the till's abbreviated print text; `match` is a catalogue guess shown next to it, never a replacement.",
+        "Catalogue prices are today's prices. A price change or promotion since the purchase weakens the price signal, so such lines fall back to name_only.",
+        "Weighed lines (fractional quantity, priced per kg) are matched on name only. Loose produce and bakery items may have no catalogue equivalent.",
+      ],
+    };
+    return { items: out, summary };
   }
 
   async searchReceipts(
